@@ -158,6 +158,45 @@ def scons_command():
     return ["scons"]
 
 
+def version_numbers(name):
+    return [int(part) if part.isdecimal() else 0 for part in name.split(".")]
+
+
+def has_moltenvk(engine, sdk_path):
+    # Mirrors detect_mvk() in Godot's platform_methods.py and the slices platform/macos/detect.py asks it for on arm64.
+    bundles = []
+    if sdk_path:
+        sdk = engine / Path(sdk_path).expanduser()
+        bundles += [sdk / "MoltenVK" / "MoltenVK.xcframework", sdk / "macOS" / "lib" / "MoltenVK.xcframework", sdk]
+    sdks = Path.home() / "VulkanSDK"
+    bundles.append(sdks)
+    if sdks.is_dir():
+        for sdk in sdks.iterdir():
+            if version_numbers(sdk.name) >= [1, 3, 231, 0]:
+                bundles += [sdk / "macOS" / "lib" / "MoltenVK.xcframework", sdk / "MoltenVK" / "MoltenVK.xcframework"]
+    for prefix in ("/opt/homebrew", "/usr/local/homebrew", "/opt/local"):
+        bundles.append(Path(prefix) / "Frameworks" / "MoltenVK.xcframework")
+    slices = ("macos-arm64_x86_64", "macos-arm64")
+    return any((bundle / name / "libMoltenVK.a").is_file() for bundle in bundles for name in slices)
+
+
+def needs_vulkan_disabled(engine, scons_arguments):
+    # Godot stops the build when Vulkan is on and MoltenVK is missing. Only arm64 has Metal to fall back to.
+    if sys.platform != "darwin" or scons_value(scons_arguments, "vulkan"):
+        return False
+    if is_enabled(scons_value(scons_arguments, "use_volk")):
+        return False
+    metal = scons_value(scons_arguments, "metal")
+    if metal and not is_enabled(metal):
+        return False
+    architecture = scons_value(scons_arguments, "arch").lower()
+    if architecture in ("", "auto"):
+        architecture = host_architecture()
+    if architecture not in ("arm64", "aarch64", "armv8", "arm64v8"):
+        return False
+    return not has_moltenvk(engine, scons_value(scons_arguments, "vulkan_sdk_path"))
+
+
 def build(arguments):
     if getattr(arguments, "encrypt", False):
         define_pck_encryption()
@@ -177,12 +216,9 @@ def build(arguments):
     if arguments.generated:
         command.append(f"grit_generated={Path(arguments.generated).resolve()}")
     command += arguments.scons_arguments
-    if sys.platform == "darwin":
-        keys = {argument.split("=", 1)[0] for argument in arguments.scons_arguments}
-        if "angle" not in keys:
-            command.append("angle=no")
-        if "vulkan" not in keys:
-            command.append("vulkan=no")
+    if needs_vulkan_disabled(engine, arguments.scons_arguments):
+        print("MoltenVK not found, building without Vulkan (Metal and OpenGL only).", flush=True)
+        command.append("vulkan=no")
     run(command, cwd=engine)
 
 
