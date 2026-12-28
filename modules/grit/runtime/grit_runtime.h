@@ -63,7 +63,6 @@ _FORCE_INLINE_ int64_t shift_right_int(int64_t p_left, int64_t p_right) {
 _FORCE_INLINE_ int64_t float_to_int(double p_value) {
 	if (!(p_value >= -9223372036854775808.0 && p_value < 9223372036854775808.0)) {
 #if defined(__aarch64__) || defined(_M_ARM64)
-		// The VM uses the conversion of the processor: arm64 saturates and turns NaN into 0, x86_64 returns INT64_MIN.
 		if (p_value != p_value) {
 			return 0;
 		}

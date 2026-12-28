@@ -75,7 +75,7 @@ def scons_value(scons_arguments, name):
 
 
 def is_enabled(value):
-    return value.lower() in ("yes", "true", "y", "1")
+    return value.lower() in ("yes", "true", "y", "1", "t", "on", "all")
 
 
 def binary_suffix(scons_arguments):
@@ -163,7 +163,7 @@ def version_numbers(name):
 
 
 def has_moltenvk(engine, sdk_path):
-    # Mirrors detect_mvk() in Godot's platform_methods.py and the slices platform/macos/detect.py asks it for on arm64.
+    # Looks in the same places as detect_mvk() in Godot's platform_methods.py.
     bundles = []
     if sdk_path:
         sdk = engine / Path(sdk_path).expanduser()
@@ -181,20 +181,25 @@ def has_moltenvk(engine, sdk_path):
 
 
 def needs_vulkan_disabled(engine, scons_arguments):
-    # Godot stops the build when Vulkan is on and MoltenVK is missing. Only arm64 has Metal to fall back to.
-    if sys.platform != "darwin" or scons_value(scons_arguments, "vulkan"):
+    if sys.platform != "darwin":
         return False
-    if is_enabled(scons_value(scons_arguments, "use_volk")):
+    options = os.environ.get("SCONSFLAGS", "").split() + scons_arguments
+    metal = scons_value(options, "metal")
+    if scons_value(options, "vulkan") or is_enabled(scons_value(options, "use_volk")):
         return False
-    metal = scons_value(scons_arguments, "metal")
     if metal and not is_enabled(metal):
         return False
-    architecture = scons_value(scons_arguments, "arch").lower()
+    profile = scons_value(options, "profile")
+    for name in ("custom.py", profile, profile + ".py"):
+        file = engine / name
+        if file.is_file() and "vulkan" in file.read_text(encoding="utf-8", errors="replace"):
+            return False
+    architecture = scons_value(options, "arch").lower()
     if architecture in ("", "auto"):
         architecture = host_architecture()
     if architecture not in ("arm64", "aarch64", "armv8", "arm64v8"):
         return False
-    return not has_moltenvk(engine, scons_value(scons_arguments, "vulkan_sdk_path"))
+    return not has_moltenvk(engine, scons_value(options, "vulkan_sdk_path"))
 
 
 def build(arguments):
